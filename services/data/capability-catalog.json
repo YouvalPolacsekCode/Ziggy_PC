@@ -532,7 +532,8 @@
         "Blueprint import shows every field as \"ready\" regardless of whether the entities it needs actually exist — there is no device-matching for pasted community patterns, unlike the curated Library.",
         "Weather facts come from the home's coordinates and a forecast that may be unknown or stale after a restart; an unknown forecast is treated as the condition NOT being met (never \"no rain\"), so a \"water unless it rains\" rule can skip a watering when the forecast simply hasn't loaded.",
         "An on-for-N-minutes step is really on → wait → off, so a restart mid-wait would drop the off; a safety sweep each scheduler tick sends the missed off, but only if the device is still on and untouched since the deadline — a device someone toggled in between is left alone.",
-        "\"Only after dark\" exists in both of Ziggy's evaluators and is offered to the chat designer, but the app's builder still lists only device-state, time, mode and weather conditions — sunrise and sunset are available as triggers and not as conditions, so a rule that should run only after sunset has to be faked with clock times."
+        "\"Only after dark\" exists in both of Ziggy's evaluators and is offered to the chat designer, but the app's builder still lists only device-state, time, mode and weather conditions — sunrise and sunset are available as triggers and not as conditions, so a rule that should run only after sunset has to be faked with clock times.",
+        "Habit suggestions used to print raw device identifiers in their plain-language card (\"you turn on the switch.0xa4c138dd4d2e1b8c_1\") for unclaimed or Z2M devices — fixed by a shared name resolver that falls back through rename → friendly name → room-disambiguated label and refuses to show an id (commit f6ad60c8); suggestions saved before the fix now re-render from current names on read, and Configure prefills the real device instead of free text so a later rename can't re-target the draft."
       ],
       "territory": "automations-and-bundles",
       "composes_with": []
@@ -1922,7 +1923,7 @@
       "id": "habit-learned-suggestions",
       "name": "Habit-learned suggestions",
       "pitch": "Ziggy notices what you do every day and offers to automate it for you.",
-      "what_it_does": "Every action Ziggy carries out is written to a private on-device log, filtered at write time to drop retries and immediately-undone actions. A detector accumulates evidence across weeks — how often, on how many distinct days, how tightly timed — and only surfaces a habit once it clears an evidence gate, appearing as a suggested automation the user can configure, dismiss or snooze. A dismissed habit is remembered so the same pattern never resurfaces as if it were new, and habits merge with ready-made device templates into one ranked Suggestions feed.",
+      "what_it_does": "Every action Ziggy carries out is written to a private on-device log, filtered at write time to drop retries and immediately-undone actions. A detector accumulates evidence across weeks — how often, on how many distinct days, how tightly timed — and only surfaces a habit once it clears an evidence gate, appearing as a suggested automation the user can configure, dismiss or snooze. A dismissed habit is remembered so the same pattern never resurfaces as if it were new, and habits merge with ready-made device templates into one ranked Suggestions feed. Suggestion text always names a device the way the owner would — the renamed name, then the home's friendly name, then a plain type label — and never falls back to a technical id, so the card reads 'turn on the living-room lamp', not a code only an engineer could parse.",
       "layer": "Alerts & safety",
       "audience": "user-facing",
       "status": "live-prod",
@@ -1952,7 +1953,9 @@
         "Was dead in production for months because the scheduler was only started from core/ziggy_main.py, which the container never runs — Suggestions could only ever be empty until it was rewired into backend/server.py.",
         "A designed local-LLM quality gate that double-checks whether a habit is worth surfacing never actually runs on a customer hub — the hub's LLM traffic goes through the relay, not local Ollama, so only the heuristic copy path executes.",
         "The 'group' habit shape (several actions always done together) is gated behind a threshold no real home reaches, so in practice only time-based and sequence habits ever surface.",
-        "An earlier standalone Suggestions page was superseded by the Suggested tab inside Actions and nothing in the app links to it any more, but push notifications for new suggestions still deep-link to that abandoned route."
+        "An earlier standalone Suggestions page was superseded by the Suggested tab inside Actions and nothing in the app links to it any more, but push notifications for new suggestions still deep-link to that abandoned route.",
+        "Until 2026-11-24 (commit f6ad60c8) suggestion prose was persisted verbatim and printed the raw intent name, so an unclaimed device showed its entity_id and a Zigbee2MQTT device showed its IEEE hex ('turn on the switch.0xa4c138dd4d2e1b8c_1'). A single display resolver (services/entity_display.py) now re-renders every read from current names and rejects entity_ids, IEEE/0x and long hex — do not reintroduce persisting the drafted name string, since that re-breaks on any later rename. Stored records were left untouched and are corrected on read.",
+        "Configure now prefills a call_service step on the observed device rather than free text, so a later rename can no longer re-target the automation."
       ],
       "territory": "alerts-and-vision",
       "composes_with": []
@@ -6587,6 +6590,6 @@
   },
   "stories": [],
   "gaps": [],
-  "built_from_commit": "fd65b921da0c52ef240646adbfbc774c86794df6",
-  "built_at": "2026-11-15T01:00:48.182456+00:00"
+  "built_from_commit": "f6ad60c8cf99a8c715df72873b49ecdd1d9ab27c",
+  "built_at": "2026-11-29T01:00:33.912445+00:00"
 }
