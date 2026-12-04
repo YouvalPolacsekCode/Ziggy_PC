@@ -1187,6 +1187,7 @@ function DeviceDetailBody({ entityId: entityIdProp, onExit } = {}) {
                 <div className="z-card" style={{ padding: 12, marginBottom: 12 }}>
                   <DeviceRemote
                     entity={{ ...attributes, ...entity, entity_id: entityId }}
+                    cardKind={group?.primary_entity_id === entityId ? group.card_kind : undefined}
                     automations={scheduledAutos}
                     suggestion={relevantSuggestion}
                   />
@@ -1562,7 +1563,7 @@ function DeviceDetailBody({ entityId: entityIdProp, onExit } = {}) {
               >{t('deviceDetail.tileIconDefault')}</button>
             </div>
           </div>
-          {group?.signature && allSiblings.length > 1 && (
+          {group?.signature && (allSiblings.length > 1 || entity.domain === 'switch') && (
             <div style={{ marginTop: 4 }}>
               {/* Which entity drives the card (Main control) */}
               {(() => {
@@ -1597,11 +1598,18 @@ function DeviceDetailBody({ entityId: entityIdProp, onExit } = {}) {
               {/* Device type (card kind) */}
               <div style={{ marginBottom: 12 }}>
                 <p style={{ fontSize: 13, color: 'var(--ink-mute)', marginBottom: 8 }}>{t('deviceDetail.deviceTypeHint')}</p>
-                <select value={group.card_kind || 'generic'} onChange={e => applyClassification({ card_kind: e.target.value })}
+                <select value={group.card_kind || 'generic'} onChange={e => {
+                    const cardKind = e.target.value
+                    if (cardKind === 'button' && !window.confirm(t('deviceDetail.momentaryConfirmation'))) return
+                    applyClassification({ card_kind: cardKind })
+                  }}
                   className="z-input" style={{ background: 'var(--surface-2)' }}>
                   {['irrigation','valve','light','switch','outlet','climate','cover','lock','fan','media','sensor','vacuum','humidifier','generic'].map(k => (
                     <option key={k} value={k}>{k}</option>
                   ))}
+                  {(group.card_kind === 'button' || allSiblings.some(s => s.isPrimary && s.domain === 'switch') || entity.domain === 'switch') && (
+                    <option value="button">{t('deviceDetail.momentaryButton')}</option>
+                  )}
                 </select>
                 {group.classified_by && group.classified_by !== 'heuristic' && (
                   <p className="z-footnote" style={{ marginTop: 4 }}>{t('deviceDetail.classifiedBy', { by: group.classified_by })}</p>

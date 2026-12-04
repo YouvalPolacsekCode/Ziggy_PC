@@ -278,9 +278,8 @@ def _action_values(definition: dict) -> list[str]:
 def parse_bridge_devices(devices: Iterable[dict]) -> list[dict]:
     """Build controllers from Z2M's retained `bridge/devices` payload.
 
-    A device is a controller when it exposes an `action` enum — that is exactly
-    the set of devices that emit events and hold no state. Bulbs, sensors and
-    the coordinator are skipped.
+    An action enum supplies automation triggers. Actuators can expose actions
+    too, so mark them to keep the physical device's existing control card.
 
     The trigger topic is `zigbee2mqtt/<friendly_name>/action`. That depends on
     the Z2M friendly name, which is safe here because Ziggy renames devices in
@@ -325,6 +324,10 @@ def parse_bridge_devices(devices: Iterable[dict]) -> list[dict]:
                 "model": definition.get("description") or None,
                 "model_id": definition.get("model") or d.get("model_id") or None,
                 "actions": actions,
+                "has_controls": any(
+                    e.get("type") in {"switch", "light", "cover", "lock", "climate", "fan"}
+                    for e in _iter_exposes(definition.get("exposes"))
+                ),
             })
         except Exception as e:
             log_error(f"[controllers] bad bridge device {d!r:.80}: {e}")
@@ -453,6 +456,8 @@ def controller_groups(controllers: Iterable[dict]) -> list[dict]:
     """
     groups = []
     for c in controllers or []:
+        if c.get("has_controls"):
+            continue
         groups.append({
             "group_id":          f"controller_{c['ieee']}",
             "kind":              "controller",

@@ -302,6 +302,8 @@ _HA_SERVICE_DENYLIST: dict[str, set[str]] = {
 
 
 def _ha_service_allowed(domain: str, service: str) -> tuple[bool, str]:
+    if domain in {"button", "input_button"}:
+        return (True, "") if service == "press" else (False, f"only press is allowed for {domain}")
     if domain not in _HA_DOMAIN_ALLOWLIST:
         return False, f"domain '{domain}' not in allowlist"
     denied = _HA_SERVICE_DENYLIST.get(domain, set())

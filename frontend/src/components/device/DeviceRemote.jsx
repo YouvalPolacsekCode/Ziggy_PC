@@ -13,7 +13,7 @@
  * were missing: TVRemote, ACRemote, SensorRemote.
  */
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { getKind, KIND, deviceFacts, sendDeviceCommand } from '../../lib/devices'
 import { useUIStore } from '../../stores/uiStore'
 import { callHaService } from '../../lib/api'
@@ -73,21 +73,29 @@ function _isMediaAppDevice(entity) {
   return !!appName
 }
 
-export function DeviceRemote({ entity, automations, suggestion }) {
+export function DeviceRemote({ entity, automations, suggestion, cardKind }) {
   const addToast = useUIStore((s) => s.addToast)
 
   if (!entity) return null
   const kind = getKind(entity)
+  const domain = entity.domain || entity.entity_id?.split('.')[0]
 
   // Shared service handler for the legacy DeviceControls-based remotes that
   // take `onService(service, data)` and assume HA. New unified remotes
   // (TVRemote, ACRemote) call sendDeviceCommand directly so they work for IR.
   const onService = async (service, data) => {
     try {
-      await callHaService(entity.domain, service, { entity_id: entity.entity_id, ...(data || {}) })
+      await callHaService(domain, service, { entity_id: entity.entity_id, ...(data || {}) })
     } catch (e) {
       addToast(e.message || i18nT('deviceCard.controlFailed'), 'error')
     }
+  }
+
+  if (domain === 'button' || domain === 'input_button') {
+    return <PressRemote key={entity.entity_id} onPress={() => onService('press', {})} />
+  }
+  if (domain === 'switch' && cardKind === 'button') {
+    return <PressRemote key={entity.entity_id} onPress={() => onService('turn_on', {})} />
   }
 
   switch (kind) {
@@ -145,6 +153,30 @@ export function DeviceRemote({ entity, automations, suggestion }) {
     default:
       return <GenericControls entity={entity} onService={onService} />
   }
+}
+
+function PressRemote({ onPress }) {
+  const inFlight = useRef(false)
+  const [pending, setPending] = useState(false)
+
+  async function press() {
+    if (inFlight.current) return
+    inFlight.current = true
+    setPending(true)
+    try {
+      await onPress()
+    } finally {
+      inFlight.current = false
+      setPending(false)
+    }
+  }
+
+  return (
+    <button type="button" className="z-btn-primary" disabled={pending}
+      onClick={press} style={{ width: '100%', minHeight: 48 }}>
+      {i18nT('deviceCard.press')}
+    </button>
+  )
 }
 
 // ─── IR fan remote — minimal: power + speed steps ───────────────────────────

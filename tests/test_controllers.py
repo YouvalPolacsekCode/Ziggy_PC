@@ -371,3 +371,13 @@ def test_group_without_ha_identity_still_renders():
     g = C.controller_groups(C.parse_bridge_devices([_bridge_device(actions=ALL_ACTIONS)]))[0]
     assert g["ha_device_id"] is None
     assert g["room"] is None
+
+
+def test_relay_action_remains_an_automation_trigger_without_duplicate_card():
+    relay = _bridge_device(actions=["toggle"], extra_exposes=[
+        {"type": "switch", "features": [{"type": "binary", "property": "state"}]},
+    ])
+    controllers = C.parse_bridge_devices([relay])
+
+    assert C.controller_groups(controllers) == []
+    assert C.trigger_for(IEEE, "toggle", controllers)["payload"] == "toggle"

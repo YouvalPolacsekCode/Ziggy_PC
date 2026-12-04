@@ -39,7 +39,7 @@ VALID_ROLES = {"primary", "control", "metric", "config", "diagnostic", "hidden"}
 # but these are the first-class ones the frontend has bespoke layouts for.
 VALID_KINDS = {
     "light", "switch", "outlet", "climate", "cover", "lock", "fan", "media",
-    "sensor", "irrigation", "valve", "vacuum", "humidifier", "generic",
+    "sensor", "button", "irrigation", "valve", "vacuum", "humidifier", "generic",
 }
 
 
