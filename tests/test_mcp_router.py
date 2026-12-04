@@ -372,9 +372,9 @@ def test_discover_and_control_scoped_devices(client, token, tmp_path, monkeypatc
     monkeypatch.setattr(home_automation, "toggle_light", lambda *a: writes.append(a))
     monkeypatch.setattr(home_automation, "call_service", lambda *a: writes.append(a))
 
-    def call(name, **arguments):
+    def call(tool_name, **arguments):
         return _post(client, token, _rpc("tools/call", {
-            "name": name, "arguments": arguments})).json()["result"]["structuredContent"]
+            "name": tool_name, "arguments": arguments})).json()["result"]["structuredContent"]
 
     sent = []
     def send_ir(device_id, command):
@@ -397,6 +397,18 @@ def test_discover_and_control_scoped_devices(client, token, tmp_path, monkeypatc
         assert result["needs_approval"] and result["data"]["acted"] is False
     assert not call("control_device", entity_id="lock.entry", action="unlock", confirmed=True)["ok"]
     assert writes == [(target, True)]
+
+    assert call("show_device", entity_id=target)["data"]["device"]["entity_id"] == target
+    assert not call("show_device", entity_id="light.private")["ok"]
+    assert not call("open_screen", screen="device", id="light.private")["ok"]
+    assert not call("get_temperature", room="missing")["ok"]
+    assert not call("run_routine", name="evening")["ok"]
+    assert not call("ir_send_command", device_type="tv", action="power", room="home")["ok"]
+    assert not call("ir_send_command", device_type="tv", action="power", room="shared")["ok"]
+    assert sent == [("tv-b", "power")]
+    devices[:] = [dev for dev in devices if dev["entity_id"] != "ir:tv-a"]
+    assert call("ir_send_command", device_type="tv", room="shared", action="mute")["ok"]
+    assert sent[-1] == ("tv-b", "mute")
 
 
 def test_discovery_contract_for_structured_and_text_clients(client, token, monkeypatch):
