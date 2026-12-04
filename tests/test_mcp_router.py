@@ -330,3 +330,90 @@ def test_get_is_405_with_hint(client):
 
 def test_delete_is_204(client):
     assert client.delete("/mcp").status_code == 204
+
+
+def test_discover_and_control_scoped_devices(client, token, tmp_path, monkeypatch):
+    from core.agent import directory
+    from services import command_router, home_automation
+    from services.permissions import runtime
+    from services.permissions.audit import AuditLog
+    from services.permissions.service import PermissionService
+    from services.permissions.store import PolicyStore
+
+    policy = PermissionService(store=PolicyStore(str(tmp_path / "policy.db")),
+                               audit=AuditLog(str(tmp_path / "audit.db")))
+    monkeypatch.setattr(runtime, "_service", policy)
+    policy.add_space("home", "home")
+    policy.add_space("shared", "room", parent_ids=["home"])
+    policy.add_principal("person:alice")
+    policy.bind_role("shared-owner", "person:alice", "space:shared", "owner")
+    devices = []
+    for eid, space in [("light.a", "shared"), ("light.b", "shared"),
+                       ("lock.entry", "shared"), ("light.private", "home")]:
+        domain = eid.split(".")[0]
+        policy.add_device(eid, domain, space_id=space)
+        devices.append(dict(entity_id=eid, name="Lamp" if domain == "light" else "Door",
+                            room=space, domain=domain, state="off", on=False,
+                            he_noun="", room_he=""))
+
+    from services import ir_manager
+    for remote_id, space in [("tv-a", "shared"), ("tv-b", "shared"), ("private", "home")]:
+        eid = "ir:" + remote_id
+        policy.add_device(eid, "tv", space_id=space)
+        devices.append(dict(entity_id=eid, ir_id=remote_id, ir=True, name="TV", room=space,
+                            domain="tv", state="off", on=False, he_noun="", room_he=""))
+
+    async def build_directory():
+        return {"devices": devices}
+
+    writes = []
+    monkeypatch.setattr(directory, "build_directory", build_directory)
+    monkeypatch.setattr(command_router, "hybrid_route_or_none", lambda *a: None)
+    monkeypatch.setattr(home_automation, "toggle_light", lambda *a: writes.append(a))
+    monkeypatch.setattr(home_automation, "call_service", lambda *a: writes.append(a))
+
+    def call(name, **arguments):
+        return _post(client, token, _rpc("tools/call", {
+            "name": name, "arguments": arguments})).json()["result"]["structuredContent"]
+
+    sent = []
+    def send_ir(device_id, command):
+        sent.append((device_id, command))
+        return {"ok": True, "message": "sent"}
+    monkeypatch.setattr(ir_manager, "send_ir_command", send_ir)
+    found = call("query_devices")
+    assert found["devices"][:3] == found["data"]["devices"]
+    assert [d["entity_id"] for d in found["devices"]] == [
+        "light.a", "light.b", "lock.entry", "ir:tv-a", "ir:tv-b"]
+    assert call("control_device", entity_id=found["devices"][-1]["entity_id"], action="on")["ok"]
+    assert sent == [("tv-b", "power")]
+    target = found["devices"][1]["entity_id"]
+    assert call("control_device", entity_id=target, action="on")["ok"]
+    assert writes == [(target, True)]
+    for eid in ("light.private", "ir:private", "light.missing", "", ["light.a"]):
+        assert call("control_device", entity_id=eid, action="on", confirmed=True)["no_such_device"]
+    for confirmed in (False, "true"):
+        result = call("control_device", entity_id="lock.entry", action="on", confirmed=confirmed)
+        assert result["needs_approval"] and result["data"]["acted"] is False
+    assert not call("control_device", entity_id="lock.entry", action="unlock", confirmed=True)["ok"]
+    assert writes == [(target, True)]
+
+
+def test_discovery_contract_for_structured_and_text_clients(client, token, monkeypatch):
+    import json
+
+    row = {"entity_id": "ir:tv-a", "name": "TV", "state": "off", "on": False,
+           "domain": "tv", "room": "living_room"}
+    async def discover(*args, **kwargs):
+        return {"ok": True, "message": "1 devices", "devices": [row],
+                "data": {"kind": "device_list", "devices": []}}
+
+    monkeypatch.setattr(_actions, "run_action", discover)
+    listing = _post(client, token, _rpc("tools/list")).json()["result"]["tools"]
+    descriptions = {tool["name"]: tool for tool in listing}
+    schema = descriptions["query_devices"]["outputSchema"]
+    assert "entity_id" in schema["properties"]["devices"]["items"]["required"]
+    assert "needs_approval" in descriptions["control_device"]["outputSchema"]["properties"]
+    result = _post(client, token, _rpc("tools/call", {"name": "query_devices"})).json()["result"]
+    assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
+    assert result["structuredContent"]["devices"] == [row]

@@ -98,11 +98,48 @@ def _err(req_id: Any, code: int, message: str, data: Any = None) -> dict:
     return {"jsonrpc": "2.0", "id": req_id, "error": err}
 
 
+_DEVICE_ROW = {
+    "type": "object",
+    "required": ["entity_id", "name", "state"],
+    "properties": {
+        "entity_id": {"type": "string", "description": "Pass unchanged to control_device."},
+        "name": {"type": "string"}, "state": {"type": "string"},
+        "room": {"type": ["string", "null"]}, "domain": {"type": "string"},
+        "on": {"type": "boolean"},
+    },
+}
+_DEVICE_OUTPUTS = {
+    "query_devices": {
+        "devices": {"type": "array", "items": _DEVICE_ROW},
+    },
+    "control_device": {
+        "device": {"type": "object", "properties": {"entity_id": {"type": "string"}}},
+        "needs_approval": {"type": "boolean", "description": "No action was taken."},
+    },
+}
+_DEVICE_DESCRIPTIONS = {
+    "query_devices": "Discover authorized devices and their states. Filter by room or only_on. "
+                     "Use devices[].entity_id unchanged in control_device.",
+    "control_device": "Control one authorized device using the exact entity_id returned by "
+                      "query_devices. Ask which device when names are ambiguous. Relay approval "
+                      "requests to the user before sending confirmed=true. For IR IDs use on, off or power.",
+}
+
+
 def _tool_listing() -> list[dict]:
-    return [
-        {"name": a.name, "description": a.description or "", "inputSchema": a.params}
-        for a in _actions.registry.list()
-    ]
+    tools = []
+    for action in _actions.registry.list():
+        tool = {"name": action.name, "description": action.description or "",
+                "inputSchema": action.params}
+        if action.name in _DEVICE_OUTPUTS:
+            tool["description"] = _DEVICE_DESCRIPTIONS[action.name]
+            tool["outputSchema"] = {
+                "type": "object", "required": ["ok"],
+                "properties": {"ok": {"type": "boolean"}, "message": {"type": "string"},
+                               **_DEVICE_OUTPUTS[action.name]},
+            }
+        tools.append(tool)
+    return tools
 
 
 # ── method handlers ─────────────────────────────────────────────────────────
@@ -138,7 +175,7 @@ async def _tools_call(params: dict, *, username: str) -> tuple[Optional[dict], O
         envelope = {"ok": bool(envelope), "message": str(envelope)}
     structured = _jsonable(envelope)
     text = envelope.get("message") or ""
-    if not isinstance(text, str) or not text.strip():
+    if name == "query_devices" or not isinstance(text, str) or not text.strip():
         text = json.dumps(structured, ensure_ascii=False, separators=(",", ":"))
     return {
         "content": [{"type": "text", "text": text}],

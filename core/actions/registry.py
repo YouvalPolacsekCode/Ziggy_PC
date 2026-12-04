@@ -153,6 +153,70 @@ def _is_hebrew(text: str) -> bool:
     return any("֐" <= c <= "׿" for c in (text or ""))
 
 
+async def _mcp_device_action(action: Action, args: dict, directory: dict, actor: str, lang: str):
+    from core.agent.directory import get_device
+    from core.agent.tools import _norm_action, _ONOFF_SERVICE
+    from services.permissions.runtime import get_service
+    from services.permissions.shadow import command_to_capability
+
+    policy = get_service()
+    context = {"session": {"channel": "mcp"}, "context": {"actor_kind": "agent"}}
+    unavailable = {"ok": False, "message": "Unknown or unavailable device", "no_such_device": True}
+
+    def capabilities(dev):
+        domain = dev["domain"]
+        if dev.get("ir"):
+            cap = {"ac": "climate.mode", "fan": "climate.mode", "tv": "media.playback",
+                   "projector": "media.playback", "soundbar": "media.playback"}.get(domain, "ir.power")
+            return dict.fromkeys(("on", "off", "power"), cap)
+        verbs = _ONOFF_SERVICE.get(domain, {})
+        caps = {verb: command_to_capability(domain, service)
+                for verb, (_, service) in verbs.items()}
+        if domain == "light":
+            caps.update(on="light.onoff", off="light.onoff", set_brightness="light.brightness",
+                        set_color="light.color")
+        elif domain == "climate":
+            caps.update(on="climate.mode", off="climate.mode", set_temperature="climate.setpoint")
+        return caps
+
+    def decision(dev, cap, record):
+        return policy.authorize(subject=actor, action=cap, resource="device:" + dev["entity_id"],
+                                context=context, record=record)
+
+    if action.name == "query_devices":
+        devices = [dev for dev in directory["devices"] if any(decision(dev, cap, False).allowed
+                       for cap in set(capabilities(dev).values()))]
+        result = await action.run(args, directory={**directory, "devices": devices, "include_entity_ids": True},
+                                  actor=actor, lang=lang)
+        return result
+
+    eid = args.get("entity_id")
+    dev = get_device(directory, eid) if isinstance(eid, str) else None
+    if not dev or not isinstance(args.get("action"), str):
+        return unavailable
+    verb = _norm_action(args["action"])
+    domain = dev["domain"]
+    cap = capabilities(dev).get(verb)
+    if not cap:
+        return unavailable
+    verdict = decision(dev, cap, True)
+    if not verdict.allowed:
+        return unavailable
+    # An assistant bearer has no step-up or multi-party approval evidence.
+    obligations = {o.kind.value for o in verdict.obligations}
+    if obligations - {"log_verbose", "confirm"}:
+        return {"ok": False, "message": "Complete this action in Ziggy to satisfy home policy."}
+    if domain in {"lock", "cover"}:
+        verb = _ONOFF_SERVICE[domain][verb][1].removesuffix("_cover")
+    confirmed = args.get("confirmed") is True
+    if (domain == "lock" or "confirm" in obligations) and not confirmed:
+        return {"ok": True, "needs_approval": True, "device": dev, "action": verb,
+                "message": "Ask the user to confirm this device action.",
+                "data": {"kind": "needs_approval", "acted": False}}
+    return await action.run({**args, "action": verb, "confirmed": confirmed},
+                            directory=directory, actor=actor, lang=lang)
+
+
 async def run_action(name: str, args: Optional[dict] = None, *, actor: Optional[str] = None,
                      source: str = "app", lang: Optional[str] = None,
                      directory: Optional[dict] = None) -> dict:
@@ -175,7 +239,10 @@ async def run_action(name: str, args: Optional[dict] = None, *, actor: Optional[
             directory = {"devices": [], "presence": [], "cameras": [], "by_room": {}}
     t0 = time.perf_counter()
     try:
-        result = await action.run(args, directory=directory, actor=actor, lang=lang)
+        if source == "mcp" and name in {"query_devices", "control_device"}:
+            result = await _mcp_device_action(action, args, directory, actor, lang)
+        else:
+            result = await action.run(args, directory=directory, actor=actor, lang=lang)
     except Exception as e:
         log_error(f"[actions] {name} failed: {e}")
         result = {"ok": False, "message": str(e)}

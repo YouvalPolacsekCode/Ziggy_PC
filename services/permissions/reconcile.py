@@ -172,7 +172,10 @@ def ensure_bootstrapped(service: PermissionService | None = None) -> dict:
     out = {"devices": {}, "users": {}, "error": None}
     try:
         from services import device_registry
-        devs = device_registry.get_all()
+        from core.agent.directory import _ir_devices
+        devs = list(device_registry.get_all())
+        for remote in _ir_devices():
+            devs.append({**remote, "device_type": remote["domain"]})
         # Best-effort: pull HA friendly names so devices show human labels, not
         # entity_ids. A failure here just falls back to humanized ids.
         friendly = {}

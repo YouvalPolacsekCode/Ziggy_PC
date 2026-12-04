@@ -512,6 +512,14 @@ async def _exec_control_device(args: dict, directory: dict, actor: str | None = 
     dev = _dir.get_device(directory, eid)
     if not dev:
         return {"ok": False, "message": f"unknown device {eid}", "no_such_device": True}
+    if dev.get("ir"):
+        from services.ir_manager import send_ir_command
+        if action not in {"on", "off", "power"}:
+            return {"ok": False, "message": "Unsupported IR power action."}
+        if action in {"on", "off"} and dev.get("state") == action:
+            return {"ok": True, "already": True, "device": dev, "message": f"Already {action}"}
+        result = send_ir_command(dev["ir_id"], "power")
+        return {**result, "device": dev, "action": action}
     dom = eid.split(".", 1)[0]
     if _policy_says_ask(eid, action, actor, bool(args.get("confirmed"))):
         label = _device_label(dev, lang)
@@ -629,11 +637,14 @@ def _exec_query_devices(args: dict, directory: dict) -> dict:
          "place_he": d.get("place_he")}
         for d in devices
     ]
-    # `devices` (no ids) is what the model reads; `data` (with ids) is what
+    # The chat summary omits IDs; `data` (with ids) is what
     # the chat card renders with live toggles. The sanitizer keeps ids out
     # of the reply text either way.
     card = [{**s, "entity_id": d["entity_id"]} for s, d in zip(summary, devices)
             if not d.get("ir")]
+    if directory.get("include_entity_ids"):
+        for row, dev in zip(summary, devices):
+            row["entity_id"] = dev["entity_id"]
     return {"ok": True, "message": f"{len(summary)} devices", "devices": summary,
             "data": {"kind": "device_list", "devices": card,
                      "room": room or None, "only_on": only_on}}
